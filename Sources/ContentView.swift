@@ -1,9 +1,9 @@
 import SwiftUI
-import PhotosUI
 import UIKit
 
 struct ContentView: View {
-    @State private var pickerItems: [PhotosPickerItem] = []
+    /// PHPicker 弹层开关（iOS 15 兼容，用 PHPickerViewController 包装替代 iOS 16+ 的 PhotosPicker）
+    @State private var showPicker = false
     @State private var items: [MediaItem] = []
     @State private var startText = "1"
     @State private var endText = ""
@@ -85,7 +85,8 @@ struct ContentView: View {
     // MARK: - Body
 
     var body: some View {
-        NavigationStack {
+        // NavigationView 而不是 NavigationStack：后者 iOS 16+，iOS 15.5 会启动闪退
+        NavigationView {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     pickerCard
@@ -113,8 +114,11 @@ struct ContentView: View {
             } message: {
                 Text(runner.alertMessage)
             }
-            .onChange(of: pickerItems) { _, newValue in
-                Task { await reload(newValue) }
+        }
+        .navigationViewStyle(StackNavigationViewStyle())
+        .sheet(isPresented: $showPicker) {
+            PhotoPicker { ids in
+                Task { await reload(ids: ids) }
             }
         }
     }
@@ -123,12 +127,9 @@ struct ContentView: View {
 
     private var pickerCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            PhotosPicker(
-                selection: $pickerItems,
-                maxSelectionCount: 0,
-                matching: .any(of: [.images, .videos]),
-                photoLibrary: PHPhotoLibrary.shared()
-            ) {
+            Button {
+                showPicker = true
+            } label: {
                 Label(items.isEmpty ? "选择图片和视频" : "重新选择素材",
                       systemImage: "photo.on.rectangle.angled")
                     .font(.headline)
@@ -137,6 +138,7 @@ struct ContentView: View {
                     .background(Color.accentColor.opacity(0.16))
                     .clipShape(RoundedRectangle(cornerRadius: 14))
             }
+            .buttonStyle(.plain)
 
             if !items.isEmpty {
                 HStack(spacing: 10) {
@@ -168,7 +170,6 @@ struct ContentView: View {
     private func clearAll() {
         loadGeneration &+= 1
         isLoadingThumbs = false
-        pickerItems = []
         items = []
         startText = "1"
         endText = ""
@@ -722,12 +723,11 @@ struct ContentView: View {
     // MARK: - 载入
 
     @MainActor
-    private func reload(_ picked: [PhotosPickerItem]) async {
+    private func reload(ids: [String]) async {
         loadGeneration &+= 1
         let generation = loadGeneration
         isLoadingThumbs = false
 
-        let ids = picked.compactMap { $0.itemIdentifier }
         guard !ids.isEmpty else {
             items = []
             startText = "1"
